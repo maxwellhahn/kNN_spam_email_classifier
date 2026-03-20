@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>kNN Spam Classifier — Classroom Activity</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f4f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 0.5px solid rgba(0,0,0,0.12);
+      padding: 1.75rem 2rem;
+      max-width: 760px;
+      width: 100%;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.06);
+    }
+
+    h1 {
+      font-size: 17px;
+      font-weight: 600;
+      color: #1a1a18;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: #73726c;
+      margin-bottom: 18px;
+      line-height: 1.5;
+    }
+
+    .subtitle strong {
+      font-weight: 500;
+      color: #1a1a18;
+    }
+
+    svg#knn {
+      border-radius: 12px;
+      border: 0.5px solid rgba(0,0,0,0.1);
+      cursor: crosshair;
+      width: 100%;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .k-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #73726c;
+    }
+
+    input[type="range"] {
+      width: 100px;
+      accent-color: #1a1a18;
+    }
+
+    .k-val {
+      font-weight: 600;
+      color: #1a1a18;
+      min-width: 14px;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-left: auto;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 13px;
+      color: #73726c;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .btn {
+      padding: 6px 18px;
+      font-size: 13px;
+      border-radius: 8px;
+      border: 0.5px solid rgba(0,0,0,0.18);
+      background: #f5f4f0;
+      color: #1a1a18;
+      cursor: pointer;
+      transition: background .15s, opacity .15s;
+      font-family: inherit;
+    }
+
+    .btn:hover { background: #ebebea; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-reveal {
+      background: #1a1a18;
+      color: #fff;
+      border-color: #1a1a18;
+    }
+
+    .btn-reveal:hover { background: #333330; }
+    .btn-reveal:disabled { background: #f5f4f0; color: #73726c; border-color: rgba(0,0,0,0.18); }
+
+    #verdict {
+      margin-top: 12px;
+      font-size: 13px;
+      min-height: 20px;
+      color: #1a1a18;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>Is this email spam?</h1>
+  <p class="subtitle">Click on the plot to place a new email. Make your guess, then hit <strong>Reveal</strong> to see what kNN says.</p>
+
+  <svg id="knn" viewBox="0 0 680 420"></svg>
+
+  <div class="controls">
+    <div class="k-control">
+      <span>k =</span>
+      <input type="range" id="k-slider" min="1" max="9" value="3" step="2">
+      <span class="k-val" id="k-label">3</span>
+    </div>
+
+    <div class="legend">
+      <span class="legend-item"><span class="dot" style="background:#D85A30;border:1.5px solid #993C1D"></span>Spam</span>
+      <span class="legend-item"><span class="dot" style="background:#185FA5;border:1.5px solid #0C447C"></span>Not spam</span>
+    </div>
+
+    <button class="btn btn-reveal" id="reveal-btn" disabled onclick="reveal()">Reveal</button>
+    <button class="btn" onclick="resetQuery()">Reset</button>
+  </div>
+
+  <div id="verdict"></div>
+</div>
+
+<script>
+const raw = [
+  {px:15,py:60,c:1},{px:18,py:80,c:1},{px:12,py:50,c:1},{px:16,py:110,c:1},{px:14,py:90,c:1},
+  {px:19,py:70,c:1},{px:11,py:130,c:1},{px:17,py:55,c:1},{px:13,py:100,c:1},{px:10,py:75,c:1},
+  {px:15,py:140,c:1},{px:9,py:60,c:1},{px:18,py:120,c:1},{px:12,py:85,c:1},{px:16,py:45,c:1},
+  {px:1,py:200,c:0},{px:0,py:250,c:0},{px:2,py:180,c:0},{px:1,py:280,c:0},{px:3,py:220,c:0},
+  {px:0,py:150,c:0},{px:2,py:260,c:0},{px:1,py:300,c:0},{px:4,py:190,c:0},{px:0,py:170,c:0},
+  {px:3,py:240,c:0},{px:1,py:160,c:0},{px:2,py:290,c:0},{px:0,py:210,c:0},{px:4,py:230,c:0},
+];
+
+const PAD = {l:70,r:30,t:30,b:60};
+const W=680, H=420;
+const PW=W-PAD.l-PAD.r, PH=H-PAD.t-PAD.b;
+const XMIN=0,XMAX=20,YMIN=0,YMAX=320;
+const COLORS=['#185FA5','#D85A30'];
+const STROKES=['#0C447C','#993C1D'];
+const LIGHT=['#B5D4F4','#F0997B'];
+
+function toSvg(px,py){
+  return {
+    x: PAD.l + (px-XMIN)/(XMAX-XMIN)*PW,
+    y: PAD.t + (1-(py-YMIN)/(YMAX-YMIN))*PH
+  };
+}
+function fromSvg(sx,sy){
+  return {
+    px: XMIN+(sx-PAD.l)/PW*(XMAX-XMIN),
+    py: YMIN+(1-(sy-PAD.t)/PH)*(YMAX-YMIN)
+  };
+}
+
+const data = raw.map(d=>({...d,...toSvg(d.px,d.py)}));
+let query=null, revealed=false;
+
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+
+function buildAxes(){
+  let s='';
+  s+=`<line x1="${PAD.l}" y1="${PAD.t+PH}" x2="${PAD.l+PW}" y2="${PAD.t+PH}" stroke="rgba(0,0,0,0.2)" stroke-width="1"/>`;
+  s+=`<line x1="${PAD.l}" y1="${PAD.t}" x2="${PAD.l}" y2="${PAD.t+PH}" stroke="rgba(0,0,0,0.2)" stroke-width="1"/>`;
+  for(let v=0;v<=20;v+=5){
+    const x=PAD.l+(v-XMIN)/(XMAX-XMIN)*PW;
+    s+=`<line x1="${x}" y1="${PAD.t+PH}" x2="${x}" y2="${PAD.t+PH+5}" stroke="rgba(0,0,0,0.2)" stroke-width="1"/>`;
+    s+=`<text x="${x}" y="${PAD.t+PH+18}" text-anchor="middle" font-size="12" fill="#73726c" font-family="-apple-system,sans-serif">${v}</text>`;
+  }
+  for(let v=0;v<=300;v+=50){
+    const y=PAD.t+(1-(v-YMIN)/(YMAX-YMIN))*PH;
+    s+=`<line x1="${PAD.l-5}" y1="${y}" x2="${PAD.l}" y2="${y}" stroke="rgba(0,0,0,0.2)" stroke-width="1"/>`;
+    s+=`<text x="${PAD.l-10}" y="${y+4}" text-anchor="end" font-size="12" fill="#73726c" font-family="-apple-system,sans-serif">${v}</text>`;
+  }
+  s+=`<text x="${PAD.l+PW/2}" y="${H-8}" text-anchor="middle" font-size="13" fill="#73726c" font-family="-apple-system,sans-serif">Number of exclamation marks</text>`;
+  s+=`<text x="16" y="${PAD.t+PH/2}" text-anchor="middle" font-size="13" fill="#73726c" font-family="-apple-system,sans-serif" transform="rotate(-90,16,${PAD.t+PH/2})">Word count</text>`;
+  return s;
+}
+
+function render(){
+  const k=parseInt(document.getElementById('k-slider').value);
+  let neighbors=[], winner=-1;
+
+  if(query && revealed){
+    const sorted=[...data].sort((a,b)=>dist(query,a)-dist(query,b));
+    neighbors=sorted.slice(0,k);
+    const votes=[0,0];
+    neighbors.forEach(n=>votes[n.c]++);
+    winner=votes[0]>votes[1]?0:1;
+    const label=winner===0?'Not spam':'Spam';
+    document.getElementById('verdict').innerHTML=
+      `kNN says: <strong style="color:${COLORS[winner]}">${label}</strong> &nbsp;—&nbsp; does that match your guess?`;
+  }
+
+  let svg='';
+  svg+=buildAxes();
+
+  if(revealed && query){
+    neighbors.forEach(n=>{
+      svg+=`<line x1="${query.x}" y1="${query.y}" x2="${n.x}" y2="${n.y}" stroke="${COLORS[n.c]}" stroke-width="1.5" stroke-opacity="0.45"/>`;
+    });
+    const r=dist(query,neighbors[neighbors.length-1]);
+    svg+=`<circle cx="${query.x}" cy="${query.y}" r="${r}" fill="${COLORS[winner]}" fill-opacity="0.07" stroke="${COLORS[winner]}" stroke-width="1" stroke-dasharray="5 3"/>`;
+  }
+
+  data.forEach(d=>{
+    const isN=neighbors.some(n=>n===d);
+    svg+=`<circle cx="${d.x}" cy="${d.y}" r="${isN?8:6}" fill="${isN?COLORS[d.c]:LIGHT[d.c]}" stroke="${STROKES[d.c]}" stroke-width="${isN?2:1.2}"/>`;
+  });
+
+  if(query){
+    svg+=`<circle cx="${query.x}" cy="${query.y}" r="8" fill="white" stroke="#1a1a18" stroke-width="2.5"/>`;
+    svg+=`<line x1="${query.x-4}" y1="${query.y}" x2="${query.x+4}" y2="${query.y}" stroke="#1a1a18" stroke-width="2"/>`;
+    svg+=`<line x1="${query.x}" y1="${query.y-4}" x2="${query.x}" y2="${query.y+4}" stroke="#1a1a18" stroke-width="2"/>`;
+    const {px,py}=fromSvg(query.x,query.y);
+    const lx=Math.max(0,Math.min(XMAX,px)).toFixed(0);
+    const ly=Math.max(0,Math.min(YMAX,py)).toFixed(0);
+    svg+=`<text x="${query.x+12}" y="${query.y-8}" font-size="12" fill="#73726c" font-family="-apple-system,sans-serif">(${lx} !, ${ly} words)</text>`;
+  }
+
+  document.getElementById('knn').innerHTML=svg;
+  document.getElementById('knn').onclick=handleClick;
+}
+
+function handleClick(e){
+  const svgEl=document.getElementById('knn');
+  const rect=svgEl.getBoundingClientRect();
+  const scaleX=W/rect.width;
+  const scaleY=H/rect.height;
+  const sx=(e.clientX-rect.left)*scaleX;
+  const sy=(e.clientY-rect.top)*scaleY;
+  if(sx<PAD.l||sx>PAD.l+PW||sy<PAD.t||sy>PAD.t+PH) return;
+  query={x:sx,y:sy};
+  revealed=false;
+  document.getElementById('verdict').innerHTML='<span style="color:#73726c">Make your guess — spam or not spam? Then hit Reveal.</span>';
+  const btn=document.getElementById('reveal-btn');
+  btn.disabled=false;
+  render();
+}
+
+function reveal(){
+  if(!query) return;
+  revealed=true;
+  render();
+}
+
+function resetQuery(){
+  query=null;
+  revealed=false;
+  document.getElementById('verdict').innerHTML='';
+  const btn=document.getElementById('reveal-btn');
+  btn.disabled=true;
+  render();
+}
+
+document.getElementById('k-slider').addEventListener('input',e=>{
+  document.getElementById('k-label').textContent=e.target.value;
+  if(revealed) render();
+});
+
+render();
+document.getElementById('knn').onclick=handleClick;
+</script>
+</body>
+</html>
